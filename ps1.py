@@ -6,6 +6,86 @@ from PIL import Image
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
+def initialiser_bd():
+    try:
+        conn = mysql.connector.connect(host="localhost", user="root", password="")
+        cursor = conn.cursor()
+        
+        cursor.execute("CREATE DATABASE IF NOT EXISTS animalerie_db")
+        cursor.execute("USE animalerie_db")
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS utilisateurs (
+                id INT AUTO_INCREMENT PRIMARY KEY, 
+                username VARCHAR(50) UNIQUE, 
+                password VARCHAR(50)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS animaux (
+                id INT AUTO_INCREMENT PRIMARY KEY, 
+                nom VARCHAR(50), 
+                espece VARCHAR(50), 
+                age INT,
+                image_path VARCHAR(255)
+            )
+        """)
+
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS rdv (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                animal_id INT,
+                date_rdv VARCHAR(50),
+                cause VARCHAR(255),
+                FOREIGN KEY (animal_id) REFERENCES animaux(id)
+            )
+        """)
+
+        cursor.execute("SELECT COUNT(*) FROM utilisateurs")
+        if cursor.fetchone()[0] == 0:
+            cursor.execute("INSERT INTO utilisateurs (username, password) VALUES ('admin', 'admin')")
+            conn.commit() 
+
+        anim_par_defaut = [
+            ('Rex', 'Chien (Berger Allemand)', 5, ""),
+            ('Mocha', 'Chat (Siamois)', 3, ""),
+            ('Lulu', 'Poisson rouge', 1, ""),
+            ('Coco', 'Perroquet', 2, "")
+        ]
+        
+        cursor.execute("SELECT COUNT(*) FROM animaux")
+        if cursor.fetchone()[0] == 0: 
+            cursor.executemany("INSERT INTO animaux (nom, espece, age, image_path) VALUES (%s,%s,%s,%s)", anim_par_defaut)
+            conn.commit() 
+        conn.close()
+    except mysql.connector.Error as e:
+        print("Erreur Base de données :", e)
+
+def connexion_bd():
+    return mysql.connector.connect(host="localhost", user="root", password="", database="animalerie_db")
+
+def action_login():
+    nom = entry_nom.get() 
+    mdp = entry_mdp.get()
+    try:
+        db = connexion_bd()
+        cursor = db.cursor()
+        cursor.execute("SELECT * FROM utilisateurs WHERE username = %s AND password = %s", (nom, mdp))
+        if cursor.fetchone():
+            login_container.place_forget()
+            frame_login.place_forget() 
+            afficher_sidebar()
+            global content_frame
+            content_frame = ctk.CTkFrame(fenetre, fg_color="transparent")
+            content_frame.pack(side="right", fill="both", expand=True)
+            afficher_galerie()
+        else:
+            messagebox.showwarning("Erreur", "Identifiants incorrects")
+        db.close()
+    except Exception as e:
+        messagebox.showerror("Erreur", e,"Vérifiez que XAMPP (MySQL) est lancé {e}")
+
 def db_query(sql, params=(), fetch=False):
     db = mysql.connector.connect(host="localhost", user="root", password="", database="animalerie_db")
     cursor = db.cursor()
@@ -32,11 +112,11 @@ def vider_fenetre():
 def afficher_sidebar():
     sidebar = ctk.CTkFrame(fenetre, width=200, corner_radius=0)
     sidebar.pack(side="left", fill="y")
-    ctk.CTkLabel(sidebar, text="🐾POLY VÉTO", font=("Arial", 20, "bold")).pack(pady=30)
-    ctk.CTkButton(sidebar, text="🏠 Galerie", command=afficher_galerie).pack(pady=10, padx=20, fill="x")
-    ctk.CTkButton(sidebar, text="➕ Ajouter Animal", fg_color="green", command=ouvrir_ajout_animal).pack(pady=10, padx=20, fill="x")
-    ctk.CTkButton(sidebar, text="📅 Rendez-vous", fg_color="#1f538d", command=afficher_page_rdv).pack(pady=10, padx=20, fill="x")
-    ctk.CTkButton(sidebar, text="🚪 Quitter", fg_color="#444", command=fenetre.quit).pack(side="bottom", pady=20, padx=20, fill="x")
+    ctk.CTkLabel(sidebar, text="POLY VÉTO", font=("Arial", 20, "bold")).pack(pady=30)
+    ctk.CTkButton(sidebar, text=" Galerie", command=afficher_galerie).pack(pady=10, padx=20, fill="x")
+    ctk.CTkButton(sidebar, text=" Ajouter Animal", fg_color="green", command=ouvrir_ajout_animal).pack(pady=10, padx=20, fill="x")
+    ctk.CTkButton(sidebar, text=" Rendez-vous", fg_color="#1f538d", command=afficher_page_rdv).pack(pady=10, padx=20, fill="x")
+    ctk.CTkButton(sidebar, text=" Quitter", fg_color="#444", command=fenetre.quit).pack(side="bottom", pady=20, padx=20, fill="x")
 
 def afficher_galerie():
     vider_fenetre()
@@ -79,7 +159,7 @@ def ouvrir_ajout_animal(anim=None):
             chemin_photo_temp = fichier
             lbl_apercu.configure(image=charger_image_cv(chemin_photo_temp, (150, 150)))
 
-    ctk.CTkButton(form, text="📷 Choisir une photo", command=choisir_image, fg_color="#5D6D7E").pack(pady=5)
+    ctk.CTkButton(form, text=" Choisir une photo", command=choisir_image, fg_color="#5D6D7E").pack(pady=5)
 
     e_nom = ctk.CTkEntry(form, placeholder_text="Nom", width=300)
     e_nom.insert(0, anim[1] if anim else ""); e_nom.pack(pady=10)
@@ -103,12 +183,10 @@ def ouvrir_ajout_animal(anim=None):
                      (e_nom.get(), e_esp.get(), e_age.get(), chemin_photo_temp))
         
         afficher_galerie()
-
     ctk.CTkButton(form, text="Sauvegarder", fg_color="green", command=valider, height=40).pack(pady=20)
 
 def afficher_page_rdv():
     vider_fenetre()
-
     ctk.CTkLabel(content_frame, text="CALENDRIER DES RENDEZ-VOUS", font=("Arial", 24, "bold")).pack(pady=20)
 
     cadre_ajout = ctk.CTkFrame(content_frame)
@@ -131,13 +209,14 @@ def afficher_page_rdv():
 
     def fixer_rdv():
         if select_animal.get() != "Aucun animal enregistré" and e_date.get() != "":
-            id_animal = select_animal.get().split("ID:")[1].replace(")", "")
-            
-            db_query("INSERT INTO rdv (animal_id, date_rdv, cause) VALUES (%s, %s, %s)", 
-                     (id_animal, e_date.get(), e_cause.get()))
-            
-            messagebox.showinfo("Succès", "Rendez-vous ajouté !")
-            afficher_page_rdv() 
+            try:
+                id_animal = select_animal.get().split("ID:")[1].replace(")", "")
+                db_query("INSERT INTO rdv (animal_id, date_rdv, cause) VALUES (%s, %s, %s)", 
+                         (id_animal, e_date.get(), e_cause.get()))
+                messagebox.showinfo("Succès", "Rendez-vous ajouté !")
+                afficher_page_rdv()
+            except:
+                messagebox.showerror("Erreur", "Format d'ID invalide")
         else:
             messagebox.showwarning("Erreur", "Veuillez choisir un animal et une date.")
 
@@ -160,20 +239,30 @@ def afficher_page_rdv():
         ligne = ctk.CTkFrame(scroll_rdv)
         ligne.pack(fill="x", pady=5, padx=5)
         
-        infos_rdv = f"📅 {r[2]}  |  🐶 Patient: {r[1]}  |  📝 Motif: {r[3]}"
+        infos_rdv = f" {r[2]}  |   Patient: {r[1]}  |   Motif: {r[3]}"
         ctk.CTkLabel(ligne, text=infos_rdv, font=("Arial", 13)).pack(side="left", padx=15, pady=10)
 
         ctk.CTkButton(ligne, text="Supprimer", width=80, fg_color="#922b21", 
                       command=lambda id_r=r[0]: [db_query("DELETE FROM rdv WHERE id=%s", (id_r,)), afficher_page_rdv()]).pack(side="right", padx=10)
 
+initialiser_bd()
 
 fenetre = ctk.CTk()
 fenetre.geometry("1100x750")
-fenetre.title("VetOffice Manager")
+fenetre.title("VetOffice")
 
-afficher_sidebar()
-content_frame = ctk.CTkFrame(fenetre, fg_color="transparent")
-content_frame.pack(side="right", fill="both", expand=True)
+frame_login = ctk.CTkFrame(fenetre, corner_radius=0) 
+frame_login.pack(fill="both", expand=True)
 
-afficher_galerie()
+login_container = ctk.CTkFrame(frame_login, fg_color="transparent")
+login_container.place(relx=0.5, rely=0.5, anchor="center")
+
+ctk.CTkLabel(login_container, text="CONNEXION", font=("Arial", 32, "bold")).pack(pady=40)
+
+entry_nom = ctk.CTkEntry(login_container, placeholder_text="Utilisateur", width=300, height=45)
+entry_nom.pack(pady=10)
+entry_mdp = ctk.CTkEntry(login_container, placeholder_text="Mot de passe", show="*", width=300, height=45)
+entry_mdp.pack(pady=10)
+ctk.CTkButton(login_container, text="Entrer", command=action_login, width=200, height=40).pack(pady=40)
+
 fenetre.mainloop()
